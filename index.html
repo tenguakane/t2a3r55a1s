@@ -2000,6 +2000,7 @@ body.fr-boot main .filters:not(.fr-keep),body.fr-boot main #c-quick,body.fr-boot
           <option value="trend">Динамика</option>
           <option value="avgday">Среднее в день по неделям</option>
           <option value="years">По годам</option>
+          <option value="yearpath">Накопительно по годам</option>
           <option value="heat">Календарь</option>
           <option value="spiral">Спираль года</option>
           <option value="heatrows">Карта: участники / чаты</option>
@@ -2629,7 +2630,7 @@ const DEFAULT_CUSTOM_HEAT_BANDS_CHATS = [
   {min:250, color:"#22c55e"},
   {min:500, color:"#a855f7"}
 ];
-const CHART_TYPE_LABELS = {stack:"Активность по дням", bars:"Столбцы", donut:"Кольцо", trend:"Динамика", avgday:"Среднее в день по неделям", years:"По годам", heat:"Календарь", spiral:"Спираль года", heatrows:"Карта: участники / чаты", "heatrows-custom":"Карта: Настраиваемая", race:"Гонка", pairs:"Кто активен вместе", season:"Сезонность", bump:"График мест", bumpyears:"Места: месяцы × годы", spread:"Разброс по дням", gini:"Концентрация активности", multiples:"Маленькие графики", norm:"Отклонение от нормы"};
+const CHART_TYPE_LABELS = {stack:"Активность по дням", bars:"Столбцы", donut:"Кольцо", trend:"Динамика", avgday:"Среднее в день по неделям", years:"По годам", yearpath:"Накопительно по годам", heat:"Календарь", spiral:"Спираль года", heatrows:"Карта: участники / чаты", "heatrows-custom":"Карта: Настраиваемая", race:"Гонка", pairs:"Кто активен вместе", season:"Сезонность", bump:"График мест", bumpyears:"Места: месяцы × годы", spread:"Разброс по дням", gini:"Концентрация активности", multiples:"Маленькие графики", norm:"Отклонение от нормы"};
 const DEFAULT_TEXT_STYLE = {
   bars:    {titleSize:36,titleColor:"#aaaaaa",subtitleSize:17,subtitleColor:"#7d8190",labelsSize:18,labelsColor:"#e6e8ee",valuesSize:18,valuesColor:"#eceef3",axisSize:19,axisColor:"#eceef3",legendSize:18,legendColor:"#f2f3f7"},
   donut:   {titleSize:36,titleColor:"#aaaaaa",subtitleSize:17,subtitleColor:"#7d8190",labelsSize:18,labelsColor:"#f2f3f7",valuesSize:18,valuesColor:"#eceef3",axisSize:17,axisColor:"#7d8190",legendSize:18,legendColor:"#aab0c0"},
@@ -4345,12 +4346,13 @@ let chartEntity = "users";
 // but do not expose the unrelated day/week/year period selector.
 function syncYearsChartFilterFields(){
   const onCharts = $("tab-charts")?.classList.contains("active");
-  const active = onCharts && cType === "years";
+  const yp = onCharts && cType === "yearpath";
+  const active = onCharts && (cType === "years" || yp);
   // «Места: месяцы × годы» строится по всей истории — режим и дата на нём ничего не меняют.
   const allHist = onCharts && (cType === "bumpyears" || cType === "avgday");
   if ($("f-mode")) $("f-mode").hidden = active || allHist;
   if ($("f-day")) $("f-day").hidden = active || allHist ? true : !(mode === "day" || mode === "week" || mode === "range");
-  if ($("f-month")) $("f-month").hidden = allHist ? true : active ? false : mode !== "month";
+  if ($("f-month")) $("f-month").hidden = allHist || yp ? true : active ? false : mode !== "month";
   if ($("f-year")) $("f-year").hidden = active || allHist ? true : mode !== "year";
   return active;
 }
@@ -4963,7 +4965,7 @@ function lineChart({title, st, series: allSeries, xMin, xMax, ticks, yMax: yMaxI
     const pa = paint(s.st, P[0][0], 0, xe === P[0][0] ? xe + 1 : xe, 0);
     defs.push(pa.defs);
 
-    const hasArrow = P.length > 1 && !many && !s.fc;
+    const hasArrow = P.length > 1 && !many && !s.fc && !s.noArrow;
     const dn = ` data-n="${escH(s.name)}"`;
     const lineOpacity = baseLineOpacity * seriesOpacity(s) * (s.op !== undefined ? s.op : 1);
     // Линия обрывается внутри наконечника (не доходя ~15% его длины до основания),
@@ -4978,7 +4980,7 @@ function lineChart({title, st, series: allSeries, xMin, xMax, ticks, yMax: yMaxI
     }
     o += `<path${dn}${s.dash ? "" : ' class="anim-line" pathLength="1"'} d="${hasArrow ? tr.d : smooth(P)}" fill="none" stroke="${pa.p}" stroke-opacity="${lineOpacity}" stroke-width="${lineWidth}" stroke-linecap="butt" stroke-linejoin="round"${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`;
     if (!s.dash) o += `<circle${dn} cx="${P[0][0].toFixed(1)}" cy="${P[0][1].toFixed(1)}" r="${many ? pointRadius * .6 : pointRadius}" fill="${pa.a}" fill-opacity="${lineOpacity}"/>`;
-    if (many && P.length > 1 && !s.dash) { const tip = P[P.length - 1]; o += `<circle${dn} class="anim-fade-late" cx="${tip[0].toFixed(1)}" cy="${tip[1].toFixed(1)}" r="${Math.max(4, pointRadius * .75)}" fill="${pa.z}" fill-opacity="${lineOpacity}"/>`; }
+    if ((many || s.noArrow) && P.length > 1 && !s.dash) { const tip = P[P.length - 1]; o += `<circle${dn} class="anim-fade-late" cx="${tip[0].toFixed(1)}" cy="${tip[1].toFixed(1)}" r="${Math.max(4, pointRadius * .75)}" fill="${pa.z}" fill-opacity="${lineOpacity}"/>`; }
     if (s.live && P.length) { const lp = P[P.length - 1]; o += `<circle class="fx-pulse-dot" data-no-export="1" data-n="${escH(s.name)}" cx="${lp[0].toFixed(1)}" cy="${lp[1].toFixed(1)}" r="4" fill="none" stroke="${pa.z}" stroke-width="2" pointer-events="none"/>`; }
     if (s.fc) {
       // Прогноз: полоса вероятного диапазона, пунктир и точка на конце месяца.
@@ -5255,7 +5257,7 @@ function trendChart(){
 /* «По годам»: какие дни месяца показывать. "" — все, "5"/"7" — окно вокруг сегодняшнего числа, "a-b" — свои. */
 const YD_KEY = "chatstats.yearsDays.v1";
 let YD = ""; try { YD = localStorage.getItem(YD_KEY) || ""; } catch (e) {}
-function yearsStyle(){ const t = chartPrefs("years")?.trendStyle || {}; const o = {...DEFAULT_TREND_STYLE}; for (const k of ["line", "point", "arrowLength", "arrowSize"]) if (t[k] !== undefined) o[k] = clampTrendStyle(k, t[k]); return o; }
+function yearsStyle(type = "years"){ const t = chartPrefs(type)?.trendStyle || {}; const o = {...DEFAULT_TREND_STYLE}; for (const k of ["line", "point", "arrowLength", "arrowSize"]) if (t[k] !== undefined) o[k] = clampTrendStyle(k, t[k]); return o; }
 function ydWindow(dim){
   const v = YD, td = new Date().getDate();
   if (v === "5" || v === "7") {
@@ -5352,6 +5354,60 @@ function yearsChart(){
   return lineChart({title: MONTHS[m - 1], st: yearsSubtitle + ydWord + ", накопительно с начала месяца по годам" + (cur && cur.fc ? `, прогноз до ${cur.fc.x1}.${pad(m)}` : ""), series, xMin: xA, xMax, ticks: ydTicks(), yMax, appearance: yearsStyle(), xLabel: i => `${pad(i)}.${pad(m)}`});
 }
 
+/* «Накопительно по годам»: у каждого года своя линия от 1 января до 31 декабря. Как «По годам», но не за месяц, а за весь год.
+   По горизонтали — день года по календарю високосного года (1 марта всегда в одном и том же месте, 29 февраля у обычных лет просто не прибавляет). */
+const YP_CUM = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
+const YP_MON = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+const ypDoy = (m, d) => YP_CUM[m - 1] + d;
+function ypLabel(i){ let m = 11; while (m > 0 && YP_CUM[m] >= i) m--; return `${pad(i - YP_CUM[m])}.${pad(m + 1)}`; }
+function yearPathChart(){
+  const metric = $("metric").value;
+  let src = pick(allRows || rows, $("chat").value);
+  src = src.filter(x => isVisibleUser(x[F.userId]));
+  const today = new Date(), cy = today.getFullYear(), todayX = ypDoy(today.getMonth() + 1, today.getDate());
+  const by = {}, daily = new Map();
+  src.forEach(x => {
+    const d = String(x[F.date] ?? "").slice(0, 10); if (d.length !== 10) return;
+    const v = Number(g(x, metric)) || 0; if (!v) return;
+    const y = +d.slice(0, 4), m = +d.slice(5, 7), dd = +d.slice(8, 10);
+    (by[y] || (by[y] = Array(367).fill(0)))[ypDoy(m, dd)] += v;
+    daily.set(d, (daily.get(d) || 0) + v);
+  });
+  const years = Object.keys(by).map(Number).sort((a, b) => a - b);
+  if (!years.length) return note("Нет данных");
+  const series = []; let yMax = 0;
+  years.forEach(y => {
+    const lim = y === cy ? todayX : 366, a = by[y];
+    // Первый год часто начинается не с января: линия стартует с первого дня с данными, а не тянется нулём.
+    let first = 1; if (y === years[0]) { first = a.findIndex((v, i) => i > 0 && v > 0); if (first < 1 || first <= 7) first = 1; }
+    let s = 0; for (let i = 1; i < first; i++) s += a[i];
+    const pts = [];
+    for (let i = first; i <= lim; i++) { s += a[i]; pts.push([i, s]); }
+    if (!pts.length || !s) return;
+    yMax = Math.max(yMax, s);
+    series.push({name: String(y), st: chartSeriesStyle("y", y), pts, w: 4, y, noArrow: true});
+  });
+  if (!series.length) return note("Нет данных");
+  const cur = series.find(s => s.y === cy);
+  if (cur) cur.live = true;
+  if (cur && todayX < 366) {
+    const lastV = cur.pts[cur.pts.length - 1][1], b = fcBounds("year"), f = fcCompute(daily, b);
+    // Тот же расчёт темпа и разброса, что на вкладке «Прогноз» (период «год»).
+    cur.fc = {x0:todayX, y0:lastV, x1:366, y1:f.forecast, lo:Math.max(lastV, f.lo), hi:f.hi, month:f.forecast, place:1, nowPlace:1, pw:"год",
+      note:"темп — как на вкладке «Прогноз»"};
+    yMax = Math.max(yMax, cur.fc.hi);
+  }
+  // Сравнение с прошлым годом на ту же дату: сразу видно, опережаем мы его или нет.
+  let cmp = "";
+  if (cur) {
+    const prev = series.find(s => s.y === cy - 1), at = (s, x) => { const q = s.pts.filter(p => p[0] <= x); return q.length ? q[q.length - 1][1] : 0; };
+    if (prev) { const a = at(cur, todayX), p = at(prev, todayX); if (p) { const d = Math.round((a - p) / p * 100); cmp = `, на ${ypLabel(todayX)} против ${cy - 1}: ${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d)}%`; } }
+  }
+  const ticks = YP_CUM.map((c, i) => ({x:c + 1, label:YP_MON[i]}));
+  return lineChart({title:"Год за годом", st:`${MLBL[metric]}, ${$("chat").value || "все чаты"}, накопительно с 1 января по 31 декабря` + cmp + (cur && cur.fc ? ", прогноз до 31.12" : ""),
+    series, xMin:1, xMax:366, ticks, yMax, appearance:yearsStyle("yearpath"), xLabel:ypLabel});
+}
+
 function applyChartTextStyles(){
   const type = currentChartType(), p = chartPrefs(type), ts = p.textStyle || DEFAULT_TEXT_STYLE[type] || DEFAULT_TEXT_STYLE.bars;
   const out = $("c-out"); if (!out) return;
@@ -5394,7 +5450,7 @@ async function renderCharts(){
   }
 
   $("trend-count-field").hidden = !["trend", "avgday", "race", "pairs", "bump", "spread", "multiples"].includes(requestedType);
-  $("y-ceil-field").hidden = !["trend", "avgday", "years"].includes(requestedType);
+  $("y-ceil-field").hidden = !["trend", "avgday", "years", "yearpath"].includes(requestedType);
   $("trend-fc-field").hidden = requestedType !== "trend";
   $("trend-view-field").hidden = requestedType !== "trend";
   if ($("years-days-field")) { $("years-days-field").hidden = requestedType !== "years"; ydSync(); }
@@ -5441,14 +5497,14 @@ async function renderCharts(){
     }
     if (renderSeq !== chartRenderSequence || requestedType !== cType) return;
   }
-  if (!cRange() && requestedType !== "years" && requestedType !== "avgday") { out.innerHTML = note("Выберите период"); applyChartTextStyles(); return; }
+  if (!cRange() && requestedType !== "years" && requestedType !== "yearpath" && requestedType !== "avgday") { out.innerHTML = note("Выберите период"); applyChartTextStyles(); return; }
   setTipCtx();
   if (!allRows && !$("chart-events-field").hidden && $("chart-events").value === "all") {
     out.innerHTML = `<div class="sk sk-block"></div>`;
     try { await getHistory(); } catch (e) {}
     if (renderSeq !== chartRenderSequence || requestedType !== cType) return;
   }
-  if (requestedType === "years" || requestedType === "spiral" || requestedType === "season" || requestedType === "norm" || requestedType === "bumpyears" || requestedType === "avgday") {
+  if (requestedType === "years" || requestedType === "yearpath" || requestedType === "spiral" || requestedType === "season" || requestedType === "norm" || requestedType === "bumpyears" || requestedType === "avgday") {
     if (!allRows) {
       out.innerHTML = `<div class="sk sk-block"></div>`;
       try { await getHistory(); }
@@ -5458,7 +5514,7 @@ async function renderCharts(){
       }
       if (renderSeq !== chartRenderSequence || requestedType !== cType) return;
     }
-    out.innerHTML = requestedType === "years" ? yearsChart() : requestedType === "season" ? seasonChart() : requestedType === "norm" ? normChart() : requestedType === "bumpyears" ? bumpYearsChart() : requestedType === "avgday" ? avgDayChart() : spiralChart(); applyChartTextStyles(); syncChartFocus(); if (requestedType === "avgday") avgDayMount(); return;
+    out.innerHTML = requestedType === "years" ? yearsChart() : requestedType === "yearpath" ? yearPathChart() : requestedType === "season" ? seasonChart() : requestedType === "norm" ? normChart() : requestedType === "bumpyears" ? bumpYearsChart() : requestedType === "avgday" ? avgDayChart() : spiralChart(); applyChartTextStyles(); syncChartFocus(); if (requestedType === "avgday") avgDayMount(); return;
   }
   const renderer = {stack: stackChart, bars: barsChart, donut: donutChart, trend: trendChart, bump: bumpChart, spread: spreadChart, gini: giniChart, multiples: multiplesChart, heat: calendarChart, heatrows: heatRowsChart, "heatrows-custom": () => heatRowsChart(true), race: raceChart, pairs: pairsChart}[requestedType];
   out.innerHTML = renderer ? renderer() : note("Неизвестный тип графика");
@@ -6835,6 +6891,11 @@ function chartColorTargets(){
   const type = currentChartType(), metric = $("metric").value;
   if (type === "heat" || type === "spiral" || type === "heatrows" || type === "heatrows-custom" || type === "pairs" || type === "season") return [];
   if (type === "gini") return [{kind:"g", key:"main", name:"Кривая и доля", v:1}, {kind:"g", key:"top", name:"Доля топ-3", v:1}];
+  if (type === "yearpath") {
+    const years = new Map();
+    pick(allRows || rows, $("chat").value).forEach(x => { const k = String(x[F.userId] ?? x[F.name]); if (!isVisibleUser(k)) return; const d = String(x[F.date] ?? "").slice(0, 10); if (d.length === 10) years.set(d.slice(0, 4), {kind:"y", key:d.slice(0, 4), name:d.slice(0, 4), v:1}); });
+    return [...years.values()].sort((a, b) => Number(a.key) - Number(b.key));
+  }
   if (type === "years") {
     const src = chartEntity === "chats" ? chartChatRows(allRows || rows)
       : pick(allRows || rows, $("chat").value).filter(x => { const k = String(x[F.userId] ?? x[F.name]); return isVisibleUser(k) && (!SEL_ACTIVE || SEL.has(k)); });
@@ -6920,8 +6981,8 @@ function renderChartSettingsPanel(){
     }).join("");
     html += `<div class="chart-setting-group chart-custom-ranges"><h3>Цвета по значениям — ${chartEntity === "chats" ? "чаты" : "участники"}</h3><p class="hint">Диапазоны и цвета сохраняются отдельно для ${chartEntity === "chats" ? "чатов" : "участников"}. Редактируй границу «До»: следующий цвет начнётся со следующего целого числа. Первый диапазон начинается с 0. У последнего показывается начало «От».</p><div class="chart-custom-bands-list">${rows}</div><button class="mini" type="button" data-custom-band-add="1">+ Добавить диапазон</button></div>` + mainPaletteGroupHtml(type, p);
   }
-  if (type === "trend" || type === "years") {
-    const trend = type === "years" ? yearsStyle() : {...DEFAULT_TREND_STYLE, ...TREND_STYLE, ...(p.trendStyle || {})};
+  if (type === "trend" || type === "years" || type === "yearpath") {
+    const trend = type === "years" || type === "yearpath" ? yearsStyle(type) : {...DEFAULT_TREND_STYLE, ...TREND_STYLE, ...(p.trendStyle || {})};
     const trange = (label,key,min,max,step) => `<div class="chart-setting-field"><label>${label}: <output data-range-value="${key}">${trend[key]}${key === "opacity" ? "%" : ""}</output></label><input type="range" min="${min}" max="${max}" step="${step}" value="${trend[key]}" data-chart-trend="${key}" aria-label="${label}"></div>`;
     html += `<div class="chart-setting-group"><h3>Линии и наконечники</h3>${trange("Толщина линий","line",1,8,.5)}${trange("Размер точек","point",1,10,.5)}${trange("Длина наконечников","arrowLength",6,32,1)}${trange("Ширина наконечников","arrowSize",6,28,1)}</div>`;
   }
@@ -6934,7 +6995,7 @@ function renderChartSettingsPanel(){
       const key = `${u.kind}:${String(u.key)}`, base = getStyle(u.kind,u.key).c[0], chosen = p.seriesColors[key] || base;
       return `<div class="chart-setting-series"><span class="chart-setting-series-name" title="${escH(u.name)}">${escH(u.name)}</span>${type === "trend" ? `<label class="trend-series-opacity" title="Непрозрачность линии: ${escH(u.name)}"><input type="range" min="0" max="100" step="5" value="${Math.max(0,Math.min(100,Number(p.trendStyle?.seriesOpacity?.[key] ?? 100)))}" data-trend-series-opacity="${escH(key)}" aria-label="Непрозрачность: ${escH(u.name)}"><output>${Math.max(0,Math.min(100,Number(p.trendStyle?.seriesOpacity?.[key] ?? 100)))}%</output></label>` : ""}<input type="color" data-chart-series-color="1" data-series-kind="${escH(u.kind)}" data-series-key="${escH(u.key)}" value="${chosen}" aria-label="Цвет: ${escH(u.name)}"><button class="mini" data-chart-series-reset="1" data-series-kind="${escH(u.kind)}" data-series-key="${escH(u.key)}" type="button" title="Вернуть общий цвет">↺</button></div>`;
     }).join("")}</div>` : `<p class="hint">Нет серий для настройки за выбранный период.</p>`;
-    html += `<div class="chart-setting-group"><h3>Цвета ${type === "gini" ? "линий" : chartEntity === "chats" ? "чатов" : type === "years" ? "лет" : "участников"}</h3><p class="hint">Цвета сохраняются отдельно для «${escH(titleName)}».</p>${rowsHtml}</div>` + (targets.some(t => t.kind !== "special") ? mainPaletteGroupHtml(type, p) : "");
+    html += `<div class="chart-setting-group"><h3>Цвета ${type === "gini" ? "линий" : chartEntity === "chats" ? "чатов" : type === "years" || type === "yearpath" ? "лет" : "участников"}</h3><p class="hint">Цвета сохраняются отдельно для «${escH(titleName)}».</p>${rowsHtml}</div>` + (targets.some(t => t.kind !== "special") ? mainPaletteGroupHtml(type, p) : "");
   }
   html += resetButton;
   content.innerHTML = html;
@@ -7013,7 +7074,7 @@ $("chart-settings-content").addEventListener("input", e => {
   }
   if (e.target?.dataset?.chartTrend) {
     const k = e.target.dataset.chartTrend;
-    if (type === "years") {
+    if (type === "years" || type === "yearpath") {
       // У «По годам» свои толщина линий и наконечники — «Динамику» не трогаем.
       const v = clampTrendStyle(k, e.target.value);
       p.trendStyle = {...(p.trendStyle || {}), [k]:v}; CHART_PREFS[type] = p; saveChartPrefs();
@@ -8424,6 +8485,7 @@ const SELFIE_CHARTS = {fridays:"Селфи по пятницам", matrix:"Ка�
 const SELFIE_OPT_DEFAULTS = {barMode:"year", bar:"#7aa2f7", avg:"#ff9e64", labels:true, did:"#9ece6a", miss:"#f7768e", none:"#2a2e39", shape:"square", cellScale:100};
 DEFAULT_TEXT_STYLE.norm = {...DEFAULT_TEXT_STYLE.heatrows};
 DEFAULT_TEXT_STYLE.avgday = {...DEFAULT_TEXT_STYLE.trend};
+DEFAULT_TEXT_STYLE.yearpath = {...DEFAULT_TEXT_STYLE.years};
 DEFAULT_TEXT_STYLE["selfie-fridays"] = {...DEFAULT_TEXT_STYLE.trend, valuesSize:13, axisSize:14, legendSize:15};
 DEFAULT_TEXT_STYLE["selfie-matrix"] = {...DEFAULT_TEXT_STYLE.heatrows};
 DEFAULT_TEXT_STYLE["selfie-ranking"] = {...DEFAULT_TEXT_STYLE.bars};
@@ -12414,7 +12476,7 @@ function syncChartFocus(){
   if (!list || !field) return;
   const names = svg ? [...new Set([...svg.querySelectorAll("[data-n]")].map(x => x.dataset.n).filter(Boolean))] : [];
   field.hidden = names.length < 2;
-  const word = cType === "years" || cType === "bumpyears" ? "годы" : chartEntity === "chats" ? "чаты" : "участников";
+  const word = cType === "years" || cType === "yearpath" || cType === "bumpyears" ? "годы" : chartEntity === "chats" ? "чаты" : "участников";
   $("c-focus").title = `Выделить ${word}: отметь одного или нескольких`;
   // Если выделенных нет на этом графике — выделение не применяется, но запоминается.
   list.innerHTML = names.map(n => `<label><input type="checkbox" value="${escH(n)}"${CHART_FOCUS.has(n) ? " checked" : ""}>${escH(n)}</label>`).join("");
@@ -12841,7 +12903,7 @@ function syncUselessChartControls(type){
   { const q = $("c-quick"); if (q) { if (type === "avgday") q.style.setProperty("display", "none", "important"); else if (type !== "timeline") q.style.removeProperty("display"); } }
   // «Убрать вышедших» действует только на участников; у чатов в итогах все сообщения
   const hl = $("hide-left-charts")?.closest("label");
-  if (hl) hl.hidden = chartEntity === "chats" && type !== "years";
+  if (hl) hl.hidden = chartEntity === "chats" && type !== "years" && type !== "yearpath";
 }
 
 /* ---------- Разброс по дням (box plot) ---------- */
@@ -15056,8 +15118,8 @@ function multiplesChart(){
   const host = $("c-chips"), out = $("c-out"); if (!host || !out) return;
   function render(){
     const info = typeof lineSeriesInfo !== "undefined" ? lineSeriesInfo : null;
-    if (!info || !info.length || !["trend", "avgday", "years", "bump", "spread", "multiples"].includes(cType)) { host.hidden = true; host.innerHTML = ""; return; }
-    const word = cType === "years" ? "Годы" : (chartEntity === "chats" ? "Чаты" : "Участники");
+    if (!info || !info.length || !["trend", "avgday", "years", "yearpath", "bump", "spread", "multiples"].includes(cType)) { host.hidden = true; host.innerHTML = ""; return; }
+    const word = cType === "years" || cType === "yearpath" ? "Годы" : (chartEntity === "chats" ? "Чаты" : "Участники");
     host.innerHTML = `<span class="lbl">${word}:</span>` + info.map(s => `<button type="button" class="chip${hiddenSeries.has(s.name) ? " off" : ""}" style="--c:${escH(s.color)}" data-series="${escH(s.name)}" aria-pressed="${!hiddenSeries.has(s.name)}" title="${hiddenSeries.has(s.name) ? "Показать" : "Скрыть"}"><i></i>${escH(s.name)}</button>`).join("")
       + `<button type="button" class="mini" data-series-all="1">Показать все</button>` + (info.length > 1 ? `<button type="button" class="mini" data-series-none="1">Скрыть все</button>` : "");
     host.hidden = false;
@@ -16348,6 +16410,10 @@ function multiplesChart(){
 window.CHANGELOG = [
   // Правило ведения: мелкие правки не заводят новую запись — они дописываются в текущий выпуск (у выпуска обновляется номер сборки).
   // Новая запись — когда начинается новый заметный выпуск. Пункты — коротко и по делу.
+  {v:"2026.12.07-1", date:"2026-12-07", title:"Накопительно по годам", items:[
+    {tag:"new", area:"Графики", text:"Новый вид графика «Накопительно по годам»: у каждого года своя линия от 1 января до 31 декабря, накопительно. Сразу видно, какой год был самым активным и где мы относительно прошлых лет на сегодняшний день."},
+    {tag:"new", area:"Графики", text:"У текущего года — прогноз до конца декабря (тот же расчёт, что на вкладке «Прогноз») и в подзаголовке сравнение с прошлым годом на ту же дату. Настройки линий и цвета лет — как у «По годам»."},
+  ]},
   {v:"2026.11.24-1", date:"2026-11-24", title:"Среднее в день по неделям", items:[
     {tag:"new", area:"Графики", text:"Новый вид графика «Среднее в день по неделям»: одна точка на неделю — сколько сообщений в среднем в день приходилось на каждого. Период выбирается рамкой на мини-карте под графиком, как в «Таймлайне по всей истории»."},
   ]},
@@ -22795,6 +22861,7 @@ document.addEventListener("click", e => {
 <script id="i18n-v46">(function(){const D=window.__I18N_DICT;if(D)Object.assign(D,{"Дни": ["Days", "Дні", "Дні", "Күндер", "Jours", "Dni"], "Все": ["All", "Усі", "Усе", "Барлығы", "Tous", "Wszystkie"], "Свои": ["Custom", "Свої", "Свае", "Өзім", "Perso", "Własne"], "Быстро": ["Quick", "Швидко", "Хутка", "Жылдам", "Rapide", "Szybko"], "1-е число": ["1st day", "1-ше число", "1-ы дзень", "1-күн", "1er jour", "1. dzień"], "С 1 января по сегодня": ["Jan 1 to today", "З 1 січня по сьогодні", "З 1 студзеня па сёння", "1 қаңтардан бүгінге дейін", "Du 1er janvier à aujourd'hui", "Od 1 stycznia do dziś"], "Какие дни месяца брать в каждом году": ["Which days of the month to take in each year", "Які дні місяця брати в кожному році", "Якія дні месяца браць у кожным годзе", "Әр жылы айдың қай күндерін алу", "Quels jours du mois prendre chaque année", "Które dni miesiąca brać w każdym roku"], "С 1-го по сегодняшнее число в каждом году": ["From the 1st to today's date in each year", "З 1-го по сьогоднішнє число в кожному році", "З 1-га па сённяшні дзень у кожным годзе", "Әр жылы 1-інен бүгінгі күнге дейін", "Du 1er à la date du jour, chaque année", "Od 1. do dzisiejszego dnia w każdym roku"], "С 1 января по сегодняшнюю дату в каждом году": ["From Jan 1 to today's date in each year", "З 1 січня по сьогоднішню дату в кожному році", "З 1 студзеня па сённяшнюю дату ў кожным годзе", "Әр жылы 1 қаңтардан бүгінгі күнге дейін", "Du 1er janvier à la date du jour, chaque année", "Od 1 stycznia do dzisiejszej daty w każdym roku"], "Каждый столбец — те же дни этого месяца в своём году: с 1-го по сегодняшнее число": ["Each column is the same days of this month in its year: from the 1st to today's date", "Кожен стовпець — ті самі дні цього місяця у своєму році: з 1-го по сьогоднішнє число", "Кожны слупок — тыя ж дні гэтага месяца ў сваім годзе: з 1-га па сённяшні дзень", "Әр баған — өз жылындағы осы айдың сол күндері: 1-інен бүгінгі күнге дейін", "Chaque colonne : les mêmes jours de ce mois dans son année, du 1er à aujourd'hui", "Każda kolumna to te same dni tego miesiąca w swoim roku: od 1. do dziś"], "С какого дня": ["From day", "З якого дня", "З якога дня", "Қай күннен", "Du jour", "Od dnia"], "По какой день": ["To day", "По який день", "Па які дзень", "Қай күнге дейін", "Au jour", "Do dnia"], "{0} {1} по годам": ["{0} {1} by year", "{0} {1} за роками", "{0} {1} па гадах", "{0} {1} жылдар бойынша", "{0} {1} par année", "{0} {1} według lat"], "1 января — {0} {1} по годам": ["Jan 1 — {0} {1} by year", "1 січня — {0} {1} за роками", "1 студзеня — {0} {1} па гадах", "1 қаңтар — {0} {1} жылдар бойынша", "1er janvier — {0} {1} par année", "1 stycznia — {0} {1} według lat"], "{0} по годам": ["{0} by year", "{0} за роками", "{0} па гадах", "{0} жылдар бойынша", "{0} par année", "{0} według lat"]});})();</script>
 <script id="i18n-v50">(function(){const D=window.__I18N_DICT;if(D)Object.assign(D,{"Что падает на фоне (до 3 видов)": ["What falls in the background (up to 3 kinds)", "Що падає на тлі (до 3 видів)", "Што падае на фоне (да 3 відаў)", "Фонда не түседі (3 түрге дейін)", "Ce qui tombe en arrière-plan (jusqu’à 3 types)", "Co spada w tle (do 3 rodzajów)"], "Лица": ["Faces", "Обличчя", "Твары", "Беттер", "Visages", "Twarze"], "Животные": ["Animals", "Тварини", "Жывёлы", "Жануарлар", "Animaux", "Zwierzęta"], "Еда и напитки": ["Food and drinks", "Їжа та напої", "Ежа і напоі", "Тағам және сусындар", "Nourriture et boissons", "Jedzenie i napoje"], "Природа и погода": ["Nature and weather", "Природа й погода", "Прырода і надвор’е", "Табиғат және ауа райы", "Nature et météo", "Przyroda i pogoda"], "Праздник и вещи": ["Party and objects", "Свято та речі", "Свята і рэчы", "Мереке және заттар", "Fête et objets", "Święta i przedmioty"], "Сердца и знаки": ["Hearts and signs", "Серця й знаки", "Сэрцы і знакі", "Жүректер және белгілер", "Cœurs et signes", "Serca i znaki"], "Нажми на смайлик, чтобы добавить его или убрать. Один должен остаться.": ["Click an emoji to add or remove it. At least one must stay.", "Натисни на смайлик, щоб додати або прибрати його. Один має залишитися.", "Націсні на смайлік, каб дадаць або прыбраць яго. Адзін павінен застацца.", "Қосу немесе алып тастау үшін смайликті басыңыз. Кемінде біреуі қалуы керек.", "Cliquez sur un émoji pour l’ajouter ou le retirer. Il doit en rester au moins un.", "Kliknij emoji, aby je dodać lub usunąć. Co najmniej jedno musi zostać."], "Убрать": ["Remove", "Прибрати", "Прыбраць", "Алып тастау", "Retirer", "Usuń"], "Должен остаться хотя бы один.": ["At least one must stay.", "Має залишитися хоча б один.", "Павінен застацца хаця б адзін.", "Кемінде біреуі қалуы керек.", "Il doit en rester au moins un.", "Co najmniej jeden musi zostać."], "Уже выбрано три вида — сначала убери один.": ["Three kinds are already selected — remove one first.", "Уже вибрано три види — спочатку прибери один.", "Ужо выбрана тры віды — спачатку прыбяры адзін.", "Үш түр таңдалды — алдымен біреуін алып тастаңыз.", "Trois types sont déjà choisis — retirez-en un d’abord.", "Wybrano już trzy rodzaje — najpierw usuń jeden."], "Не нашёл смайлика — вставь его из клавиатуры смайлов.": ["No emoji found — paste one from the emoji keyboard.", "Не знайшов смайлика — встав його з клавіатури смайлів.", "Не знайшоў смайліка — устаў яго з клавіятуры смайлікаў.", "Смайлик табылмады — оны смайлик пернетақтасынан қойыңыз.", "Aucun émoji trouvé — collez-en un depuis le clavier des émojis.", "Nie znaleziono emoji — wklej je z klawiatury emoji."], "Такой уже выбран.": ["Already selected.", "Такий уже вибрано.", "Такі ўжо выбраны.", "Бұл таңдалып қойған.", "Déjà choisi.", "Już wybrane."], "Добавлены не все: больше трёх видов не бывает.": ["Not all were added: three kinds is the maximum.", "Додано не всі: більше трьох видів не буває.", "Дададзены не ўсе: больш за тры віды не бывае.", "Барлығы қосылмады: үш түрден артық болмайды.", "Tous n’ont pas été ajoutés : trois types au maximum.", "Nie wszystkie dodano: maksymalnie trzy rodzaje."], "😀 Свои смайлики (до 3 видов)": ["😀 Your emoji (up to 3 kinds)", "😀 Свої смайлики (до 3 видів)", "😀 Свае смайлікі (да 3 відаў)", "😀 Өз смайликтеріңіз (3 түрге дейін)", "😀 Vos émojis (jusqu’à 3 types)", "😀 Twoje emoji (do 3 rodzajów)"]});})();</script>
 <script id="i18n-v51">(function(){const D=window.__I18N_DICT;if(D)Object.assign(D,{"Среднее в день по неделям": ["Average per day by week", "Середнє на день за тижнями", "Сярэдняе за дзень па тыднях", "Апта бойынша күніне орташа", "Moyenne par jour par semaine", "Średnio dziennie tygodniami"], ", среднее в день по неделям": [", average per day by week", ", середнє на день за тижнями", ", сярэдняе за дзень па тыднях", ", апта бойынша күніне орташа", ", moyenne par jour par semaine", ", średnio dziennie tygodniami"], "Потяни рамку на мини-карте или её края. Колесо мыши над мини-картой — масштаб.": ["Drag the window on the mini-map or its edges. Mouse wheel over the mini-map zooms.", "Потягни рамку на міні-карті або її краї. Коліщатко миші над міні-картою — масштаб.", "Пацягні рамку на міні-карце або яе краі. Кола мышы над міні-картай — маштаб.", "Шағын картадағы рамканы немесе оның шеттерін тартыңыз. Шағын карта үстіндегі тышқан дөңгелегі — масштаб.", "Fais glisser le cadre sur la mini-carte ou ses bords. La molette au-dessus de la mini-carte zoome.", "Przeciągnij ramkę na minimapie lub jej krawędzie. Kółko myszy nad minimapą — powiększenie."], "Дней": ["Days", "Днів", "Дзён", "Күн", "Jours", "Dni"]});})();</script>
+<script id="i18n-v52">(function(){const D=window.__I18N_DICT;if(D)Object.assign(D,{"Накопительно по годам": ["Cumulative by year", "Накопичувально за роками", "Назапашвальна па гадах", "Жылдар бойынша жинақтап", "Cumulé par année", "Narastająco według lat"], "Год за годом": ["Year after year", "Рік за роком", "Год за годам", "Жылдан жылға", "Année après année", "Rok po roku"], ", накопительно с 1 января по 31 декабря": [", cumulative from 1 January to 31 December", ", накопичувально з 1 січня по 31 грудня", ", назапашвальна з 1 студзеня па 31 снежня", ", 1 қаңтардан 31 желтоқсанға дейін жинақтап", ", cumulé du 1er janvier au 31 décembre", ", narastająco od 1 stycznia do 31 grudnia"], ", прогноз до 31.12": [", forecast to 31.12", ", прогноз до 31.12", ", прагноз да 31.12", ", 31.12 дейінгі болжам", ", prévision jusqu'au 31.12", ", prognoza do 31.12"]});})();</script>
 <script id="i18n-js">
 /* ===================== Языки интерфейса: ru (по умолчанию), uk, be, kk, en ===================== */
 (function(){
@@ -24206,7 +24273,7 @@ window.NEON_ON = (() => { if (window.__TABLO) return false; try { return localSt
     svg.classList.add("neon-on");
   }
   // «Динамика» и «По годам» во вкладке «Графики» остаются обычными
-  const skip = svg => svg.closest("#c-out") && typeof cType !== "undefined" && (cType === "trend" || cType === "years");
+  const skip = svg => svg.closest("#c-out") && typeof cType !== "undefined" && (cType === "trend" || cType === "years" || cType === "yearpath");
   const scan = () => { if (!window.NEON_ON) return; document.querySelectorAll("main svg").forEach(svg => { if (!skip(svg) && svg.querySelector(SEL)) apply(svg); }); };
   let raf = 0; const later = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; setTimeout(scan, 30); }); };
   new MutationObserver(later).observe(document.querySelector("main"), {childList:true, subtree:true, attributes:true, attributeFilter:["open", "hidden", "class"]});
