@@ -246,7 +246,8 @@
     ["vk.src.v1", "vk", "Источник данных VK", ""],
     ["whoAsked.v1", "svc", "Вопрос «Кто ты?» уже задан", ""],
     ["yearReview.v1", "tabs", "Настройки «Итогов года»", ""],
-    ["yearsDays.v1", "charts", "Окно дней на графике «По годам»", ""]
+    ["yearsDays.v1", "charts", "Окно дней на графике «По годам»", ""],
+    ["yearPathMonths.v1", "charts", "Месяцы на графике «Накопительно по годам»", ""]
   ];
   var KEYS = {}; ROWS.forEach(function(r){ KEYS[P + r[0]] = {group: r[1], note: r[2], legacy: r[3] === "L", session: r[3] === "S"}; });
   function ls(){ try { return window.localStorage; } catch (e) { return null; } }
@@ -2080,6 +2081,7 @@ body.fr-boot main .filters:not(.fr-keep),body.fr-boot main #c-quick,body.fr-boot
         <select id="trend-view"><option value="cum">Накопительно</option><option value="day">По дням</option><option value="ma7">Скользящее среднее за 7 дней</option></select>
       </div>
       <div class="field" id="years-days-field" data-fr-keep hidden><label title="Какие дни месяца показывать. «5 дней» и «7 дней» — сегодняшнее число в центре">Дни месяца</label><div class="yd-row"><div class="seg" id="years-days"><button type="button" data-yd="">Все</button><button type="button" data-yd="5">5 дней</button><button type="button" data-yd="7">7 дней</button><button type="button" data-yd="custom">Свои</button></div><span id="years-days-custom" hidden><input type="number" id="years-days-a" min="1" max="31" inputmode="numeric" aria-label="С какого дня">–<input type="number" id="years-days-b" min="1" max="31" inputmode="numeric" aria-label="По какой день"></span></div></div>
+      <div class="field" id="yp-months-field" data-fr-keep hidden><label title="Какие месяцы показывать. Накопление считается с начала выбранного периода">Месяцы</label><div class="yd-row"><select id="yp-a" aria-label="С какого месяца"></select><span>–</span><select id="yp-b" aria-label="По какой месяц"></select><button type="button" class="mini" id="yp-all">Весь год</button></div></div>
       <div class="field" id="y-ceil-field" hidden><label for="y-ceil" title="Максимум вертикальной оси. Пусто — подбирается автоматически">Потолок оси</label><input type="number" id="y-ceil" min="1" step="any" placeholder="авто" inputmode="decimal" style="width:120px"></div>
       <div class="field" id="trend-count-field" hidden><label for="trend-top">Количество пользователей</label>
         <select id="trend-top">
@@ -5359,12 +5361,26 @@ function yearsChart(){
 const YP_CUM = [0, 31, 60, 91, 121, 152, 182, 213, 244, 274, 305, 335];
 const YP_MON = ["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 const ypDoy = (m, d) => YP_CUM[m - 1] + d;
+const YP_KEY = "chatstats.yearPathMonths.v1";
+let YP_A = 1, YP_B = 12;
+try { const m = /^(\d{1,2})-(\d{1,2})$/.exec(localStorage.getItem(YP_KEY) || ""); if (m) { YP_A = Math.min(12, Math.max(1, +m[1])); YP_B = Math.min(12, Math.max(1, +m[2])); if (YP_A > YP_B) [YP_A, YP_B] = [YP_B, YP_A]; } } catch (e) {}
+function ypSync(){
+  const a = $("yp-a"), b = $("yp-b"); if (!a || !b) return;
+  if (!a.options.length) { MONTHS.forEach((n, i) => { a.add(new Option(n, i + 1)); b.add(new Option(n, i + 1)); }); }
+  a.value = YP_A; b.value = YP_B; $("yp-all").hidden = YP_A === 1 && YP_B === 12;
+}
+function ypSet(x, y){ YP_A = Math.min(x, y); YP_B = Math.max(x, y); try { localStorage.setItem(YP_KEY, YP_A + "-" + YP_B); } catch (e) {} ypSync(); renderCharts(); }
+$("yp-a").onchange = () => ypSet(+$("yp-a").value, Math.max(+$("yp-a").value, YP_B));
+$("yp-b").onchange = () => ypSet(Math.min(+$("yp-b").value, YP_A), +$("yp-b").value);
+$("yp-all").onclick = () => ypSet(1, 12);
 function ypLabel(i){ let m = 11; while (m > 0 && YP_CUM[m] >= i) m--; return `${pad(i - YP_CUM[m])}.${pad(m + 1)}`; }
 function yearPathChart(){
   const metric = $("metric").value;
   let src = pick(allRows || rows, $("chat").value);
   src = src.filter(x => isVisibleUser(x[F.userId]));
   const today = new Date(), cy = today.getFullYear(), todayX = ypDoy(today.getMonth() + 1, today.getDate());
+  const xA = YP_CUM[YP_A - 1] + 1, xB = YP_B === 12 ? 366 : YP_CUM[YP_B], full = YP_A === 1 && YP_B === 12;
+  const GEN = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
   const by = {}, daily = new Map();
   src.forEach(x => {
     const d = String(x[F.date] ?? "").slice(0, 10); if (d.length !== 10) return;
@@ -5377,10 +5393,10 @@ function yearPathChart(){
   if (!years.length) return note("Нет данных");
   const series = []; let yMax = 0;
   years.forEach(y => {
-    const lim = y === cy ? todayX : 366, a = by[y];
+    const lim = Math.min(xB, y === cy ? todayX : 366), a = by[y];
     // Первый год часто начинается не с января: линия стартует с первого дня с данными, а не тянется нулём.
-    let first = 1; if (y === years[0]) { first = a.findIndex((v, i) => i > 0 && v > 0); if (first < 1 || first <= 7) first = 1; }
-    let s = 0; for (let i = 1; i < first; i++) s += a[i];
+    let first = xA; if (y === years[0]) { const f0 = a.findIndex((v, i) => i >= xA && v > 0); if (f0 > xA + 7) first = f0; }
+    let s = 0;
     const pts = [];
     for (let i = first; i <= lim; i++) { s += a[i]; pts.push([i, s]); }
     if (!pts.length || !s) return;
@@ -5390,22 +5406,27 @@ function yearPathChart(){
   if (!series.length) return note("Нет данных");
   const cur = series.find(s => s.y === cy);
   if (cur) cur.live = true;
-  if (cur && todayX < 366) {
+  if (cur && todayX < xB && todayX >= xA) {
     const lastV = cur.pts[cur.pts.length - 1][1], b = fcBounds("year"), f = fcCompute(daily, b);
-    // Тот же расчёт темпа и разброса, что на вкладке «Прогноз» (период «год»).
-    cur.fc = {x0:todayX, y0:lastV, x1:366, y1:f.forecast, lo:Math.max(lastV, f.lo), hi:f.hi, month:f.forecast, place:1, nowPlace:1, pw:"год",
+    // Тот же расчёт темпа и разброса, что на вкладке «Прогноз» (период «год»); в окне месяцев — доля оставшегося до его конца.
+    const k = (xB - todayX) / (366 - todayX), dl = f.forecast - f.current, endV = lastV + dl * k;
+    cur.fc = {x0:todayX, y0:lastV, x1:xB, y1:endV, lo:Math.max(lastV, lastV + (f.lo - f.current) * k), hi:lastV + (f.hi - f.current) * k, month:endV, place:1, nowPlace:1, pw:full ? "год" : "период",
       note:"темп — как на вкладке «Прогноз»"};
     yMax = Math.max(yMax, cur.fc.hi);
   }
   // Сравнение с прошлым годом на ту же дату: сразу видно, опережаем мы его или нет.
   let cmp = "";
-  if (cur) {
+  if (cur && todayX >= xA && todayX <= xB) {
     const prev = series.find(s => s.y === cy - 1), at = (s, x) => { const q = s.pts.filter(p => p[0] <= x); return q.length ? q[q.length - 1][1] : 0; };
-    if (prev) { const a = at(cur, todayX), p = at(prev, todayX); if (p) { const d = Math.round((a - p) / p * 100); cmp = `, на ${ypLabel(todayX)} против ${cy - 1}: ${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d)}%`; } }
+    if (prev) { const a = at(cur, todayX), p = at(prev, todayX); if (p) { const d = Math.round((a - p) / p * 100); cmp = `, на ${ypLabel(todayX)} к ${cy - 1}: ${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d)}%`; } }
   }
-  const ticks = YP_CUM.map((c, i) => ({x:c + 1, label:YP_MON[i]}));
-  return lineChart({title:"Год за годом", st:`${MLBL[metric]}, ${$("chat").value || "все чаты"}, накопительно с 1 января по 31 декабря` + cmp + (cur && cur.fc ? ", прогноз до 31.12" : ""),
-    series, xMin:1, xMax:366, ticks, yMax, appearance:yearsStyle("yearpath"), xLabel:ypLabel});
+  let ticks;
+  if (YP_B - YP_A <= 1) {
+    ticks = []; for (let m = YP_A; m <= YP_B; m++) [1, 5, 10, 15, 20, 25].forEach(d => { const x = YP_CUM[m - 1] + d; if (x <= xB) ticks.push({x, label:d === 1 ? `1 ${YP_MON[m - 1]}` : String(d)}); });
+  } else ticks = YP_CUM.map((c, i) => ({x:c + 1, label:YP_MON[i]})).filter((t, i) => i + 1 >= YP_A && i + 1 <= YP_B);
+  const period = full ? "с 1 января по 31 декабря" : `с 1 ${GEN[YP_A - 1]} по ${xB - YP_CUM[YP_B - 1]} ${GEN[YP_B - 1]}`;
+  return lineChart({title:"Год за годом", st:`${MLBL[metric]}, ${$("chat").value || "все чаты"}, накопительно ${period}` + cmp + (cur && cur.fc ? `, прогноз до ${ypLabel(xB)}` : ""),
+    series, xMin:xA, xMax:xB, ticks, yMax, appearance:yearsStyle("yearpath"), xLabel:ypLabel});
 }
 
 function applyChartTextStyles(){
@@ -5454,6 +5475,7 @@ async function renderCharts(){
   $("trend-fc-field").hidden = requestedType !== "trend";
   $("trend-view-field").hidden = requestedType !== "trend";
   if ($("years-days-field")) { $("years-days-field").hidden = requestedType !== "years"; ydSync(); }
+  if ($("yp-months-field")) { $("yp-months-field").hidden = requestedType !== "yearpath"; ypSync(); }
   $("bars-top-field").hidden = !["bars", "donut"].includes(requestedType);
   { const bl = document.querySelector('label[for="bars-top"]'); if (bl) bl.textContent = chartEntity === "chats" ? "Количество чатов" : "Количество участников"; }
   const isHeatRows = requestedType === "heatrows" || requestedType === "heatrows-custom";
@@ -13526,6 +13548,7 @@ function multiplesChart(){
     star:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>',
     wand:'<path d="M4 20 15 9"/><path d="M14 5l1-2 1 2 2 1-2 1-1 2-1-2-2-1z"/><path d="M19 11l.6 1.4L21 13l-1.4.6L19 15l-.6-1.4L17 13l1.4-.6z"/>',
     shuriken:'<path d="M12 2l2 7 7-2-5 5 5 5-7-2-2 7-2-7-7 2 5-5-5-5 7 2z"/><circle cx="12" cy="12" r="1.6"/>',
+    viking:'<path d="M6.2 15.5V12c0-3.6 2.4-6 5.8-6s5.8 2.4 5.8 6v3.5"/><path d="M6.2 11.2h11.6"/><path d="M12 6v13"/><path d="M6.2 15.5h3.4M14.4 15.5h3.4"/><path d="M6.4 9.6C3.6 9 2.6 6.4 3.4 3.6M17.6 9.6c2.8-.6 3.8-3.2 3-6"/><path d="M9.6 15.5c0 2.2.9 3.7 2.4 4.5 1.5-.8 2.4-2.3 2.4-4.5"/>',
     column:'<path d="M4 5h16M5 8h14M4 21h16M5 18h14"/><path d="M7 8v10M10.3 8v10M13.7 8v10M17 8v10"/><path d="M6 5c0-1 1-2 2-2h8c1 0 2 1 2 2"/>',
     skull:'<path d="M12 3a8 8 0 0 0-8 8c0 3 1.5 4.5 3 5.5V20h10v-3.5c1.5-1 3-2.5 3-5.5a8 8 0 0 0-8-8z"/><circle cx="9" cy="11" r="1.4"/><circle cx="15" cy="11" r="1.4"/><path d="M10 20v-2M14 20v-2"/>',
   };
@@ -16410,7 +16433,9 @@ function multiplesChart(){
 window.CHANGELOG = [
   // Правило ведения: мелкие правки не заводят новую запись — они дописываются в текущий выпуск (у выпуска обновляется номер сборки).
   // Новая запись — когда начинается новый заметный выпуск. Пункты — коротко и по делу.
-  {v:"2026.12.07-1", date:"2026-12-07", title:"Накопительно по годам", items:[
+  {v:"2026.12.07-1", date:"2026-12-07", title:"Накопительно по годам и «Скандинав»", items:[
+    {tag:"new", area:"События", text:"Достижение события «Эпоха Викингов» теперь называется «Скандинав» (со своей иконкой и цветами события) — на вкладках «События» и «Достижения»."},
+    {tag:"new", area:"Графики", text:"В «Накопительно по годам» можно выбрать месяцы: один или любой отрезок года, накопление идёт с начала выбранного периода."},
     {tag:"new", area:"Графики", text:"Новый вид графика «Накопительно по годам»: у каждого года своя линия от 1 января до 31 декабря, накопительно. Сразу видно, какой год был самым активным и где мы относительно прошлых лет на сегодняшний день."},
     {tag:"new", area:"Графики", text:"У текущего года — прогноз до конца декабря (тот же расчёт, что на вкладке «Прогноз») и в подзаголовке сравнение с прошлым годом на ту же дату. Настройки линий и цвета лет — как у «По годам»."},
   ]},
@@ -22070,11 +22095,13 @@ html body .sticky-table-head{background-color:var(--bg,#14161c)!important;-webki
     1:{c1:"#c2410c", c2:"#fb923c", icon:"shuriken", ach:{name:"Шиноби", icon:"shuriken"}},
     3:{c1:"#1d4ed8", c2:"#a5f3fc", icon:"column", ach:{name:"Гречка", icon:"column"}},
   };
+  // «Эпоха Викингов»: id события заранее неизвестен, поэтому оформление находим по названию.
+  const EV_VIKING = {c1:"#1e3a5f", c2:"#d4a24c", icon:"viking", ach:{name:"Скандинав", icon:"viking"}};
   const EV_TH = [10, 15, 20, 25, 30, 35, 40];
   let EVENTS = [];
   function buildEvents(){
     EVENTS = (DATA.events || []).slice().sort((a, b) => String(a.start).localeCompare(String(b.start))).map(e => {
-      const meta = EV_META[e.id] || {c1:"#6366f1", c2:"#c4b5fd", icon:"column", ach:{name:e.title, icon:"star"}};
+      const meta = EV_META[e.id] || (/викинг/i.test(e.title || "") ? EV_VIKING : null) || {c1:"#6366f1", c2:"#c4b5fd", icon:"column", ach:{name:e.title, icon:"star"}};
       const levels = (e.levels || []).slice().sort((a, b) => a[0] - b[0]);
       return {id:String(e.id), title:e.title, start:e.start, end:e.end, apiStatus:e.status, c1:meta.c1, c2:meta.c2, icon:meta.icon,
         ach:{name:meta.ach.name, icon:meta.ach.icon, desc:`Достигнуть уровня в событии «${e.title}»`, th:EV_TH},
@@ -22085,6 +22112,7 @@ html body .sticky-table-head{background-color:var(--bg,#14161c)!important;-webki
   const EV_ICON = {
     wand:'<path d="M4 20 15 9"/><path d="M14 5l1-2 1 2 2 1-2 1-1 2-1-2-2-1z"/><path d="M19 11l.6 1.4L21 13l-1.4.6L19 15l-.6-1.4L17 13l1.4-.6z"/>',
     shuriken:'<path d="M12 2l2 7 7-2-5 5 5 5-7-2-2 7-2-7-7 2 5-5-5-5 7 2z"/><circle cx="12" cy="12" r="1.6"/>',
+    viking:'<path d="M6.2 15.5V12c0-3.6 2.4-6 5.8-6s5.8 2.4 5.8 6v3.5"/><path d="M6.2 11.2h11.6"/><path d="M12 6v13"/><path d="M6.2 15.5h3.4M14.4 15.5h3.4"/><path d="M6.4 9.6C3.6 9 2.6 6.4 3.4 3.6M17.6 9.6c2.8-.6 3.8-3.2 3-6"/><path d="M9.6 15.5c0 2.2.9 3.7 2.4 4.5 1.5-.8 2.4-2.3 2.4-4.5"/>',
     column:'<path d="M4 5h16M5 8h14M4 21h16M5 18h14"/><path d="M7 8v10M10.3 8v10M13.7 8v10M17 8v10"/>'};
   const evSvg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${EV_ICON[k] || ""}</svg>`;
   let EVC = null;
@@ -22861,7 +22889,7 @@ document.addEventListener("click", e => {
 <script id="i18n-v46">(function(){const D=window.__I18N_DICT;if(D)Object.assign(D,{"Дни": ["Days", "Дні", "Дні", "Күндер", "Jours", "Dni"], "Все": ["All", "Усі", "Усе", "Барлығы", "Tous", "Wszystkie"], "Свои": ["Custom", "Свої", "Свае", "Өзім", "Perso", "Własne"], "Быстро": ["Quick", "Швидко", "Хутка", "Жылдам", "Rapide", "Szybko"], "1-е число": ["1st day", "1-ше число", "1-ы дзень", "1-күн", "1er jour", "1. dzień"], "С 1 января по сегодня": ["Jan 1 to today", "З 1 січня по сьогодні", "З 1 студзеня па сёння", "1 қаңтардан бүгінге дейін", "Du 1er janvier à aujourd'hui", "Od 1 stycznia do dziś"], "Какие дни месяца брать в каждом году": ["Which days of the month to take in each year", "Які дні місяця брати в кожному році", "Якія дні месяца браць у кожным годзе", "Әр жылы айдың қай күндерін алу", "Quels jours du mois prendre chaque année", "Które dni miesiąca brać w każdym roku"], "С 1-го по сегодняшнее число в каждом году": ["From the 1st to today's date in each year", "З 1-го по сьогоднішнє число в кожному році", "З 1-га па сённяшні дзень у кожным годзе", "Әр жылы 1-інен бүгінгі күнге дейін", "Du 1er à la date du jour, chaque année", "Od 1. do dzisiejszego dnia w każdym roku"], "С 1 января по сегодняшнюю дату в каждом году": ["From Jan 1 to today's date in each year", "З 1 січня по сьогоднішню дату в кожному році", "З 1 студзеня па сённяшнюю дату ў кожным годзе", "Әр жылы 1 қаңтардан бүгінгі күнге дейін", "Du 1er janvier à la date du jour, chaque année", "Od 1 stycznia do dzisiejszej daty w każdym roku"], "Каждый столбец — те же дни этого месяца в своём году: с 1-го по сегодняшнее число": ["Each column is the same days of this month in its year: from the 1st to today's date", "Кожен стовпець — ті самі дні цього місяця у своєму році: з 1-го по сьогоднішнє число", "Кожны слупок — тыя ж дні гэтага месяца ў сваім годзе: з 1-га па сённяшні дзень", "Әр баған — өз жылындағы осы айдың сол күндері: 1-інен бүгінгі күнге дейін", "Chaque colonne : les mêmes jours de ce mois dans son année, du 1er à aujourd'hui", "Każda kolumna to te same dni tego miesiąca w swoim roku: od 1. do dziś"], "С какого дня": ["From day", "З якого дня", "З якога дня", "Қай күннен", "Du jour", "Od dnia"], "По какой день": ["To day", "По який день", "Па які дзень", "Қай күнге дейін", "Au jour", "Do dnia"], "{0} {1} по годам": ["{0} {1} by year", "{0} {1} за роками", "{0} {1} па гадах", "{0} {1} жылдар бойынша", "{0} {1} par année", "{0} {1} według lat"], "1 января — {0} {1} по годам": ["Jan 1 — {0} {1} by year", "1 січня — {0} {1} за роками", "1 студзеня — {0} {1} па гадах", "1 қаңтар — {0} {1} жылдар бойынша", "1er janvier — {0} {1} par année", "1 stycznia — {0} {1} według lat"], "{0} по годам": ["{0} by year", "{0} за роками", "{0} па гадах", "{0} жылдар бойынша", "{0} par année", "{0} według lat"]});})();</script>
 <script id="i18n-v50">(function(){const D=window.__I18N_DICT;if(D)Object.assign(D,{"Что падает на фоне (до 3 видов)": ["What falls in the background (up to 3 kinds)", "Що падає на тлі (до 3 видів)", "Што падае на фоне (да 3 відаў)", "Фонда не түседі (3 түрге дейін)", "Ce qui tombe en arrière-plan (jusqu’à 3 types)", "Co spada w tle (do 3 rodzajów)"], "Лица": ["Faces", "Обличчя", "Твары", "Беттер", "Visages", "Twarze"], "Животные": ["Animals", "Тварини", "Жывёлы", "Жануарлар", "Animaux", "Zwierzęta"], "Еда и напитки": ["Food and drinks", "Їжа та напої", "Ежа і напоі", "Тағам және сусындар", "Nourriture et boissons", "Jedzenie i napoje"], "Природа и погода": ["Nature and weather", "Природа й погода", "Прырода і надвор’е", "Табиғат және ауа райы", "Nature et météo", "Przyroda i pogoda"], "Праздник и вещи": ["Party and objects", "Свято та речі", "Свята і рэчы", "Мереке және заттар", "Fête et objets", "Święta i przedmioty"], "Сердца и знаки": ["Hearts and signs", "Серця й знаки", "Сэрцы і знакі", "Жүректер және белгілер", "Cœurs et signes", "Serca i znaki"], "Нажми на смайлик, чтобы добавить его или убрать. Один должен остаться.": ["Click an emoji to add or remove it. At least one must stay.", "Натисни на смайлик, щоб додати або прибрати його. Один має залишитися.", "Націсні на смайлік, каб дадаць або прыбраць яго. Адзін павінен застацца.", "Қосу немесе алып тастау үшін смайликті басыңыз. Кемінде біреуі қалуы керек.", "Cliquez sur un émoji pour l’ajouter ou le retirer. Il doit en rester au moins un.", "Kliknij emoji, aby je dodać lub usunąć. Co najmniej jedno musi zostać."], "Убрать": ["Remove", "Прибрати", "Прыбраць", "Алып тастау", "Retirer", "Usuń"], "Должен остаться хотя бы один.": ["At least one must stay.", "Має залишитися хоча б один.", "Павінен застацца хаця б адзін.", "Кемінде біреуі қалуы керек.", "Il doit en rester au moins un.", "Co najmniej jeden musi zostać."], "Уже выбрано три вида — сначала убери один.": ["Three kinds are already selected — remove one first.", "Уже вибрано три види — спочатку прибери один.", "Ужо выбрана тры віды — спачатку прыбяры адзін.", "Үш түр таңдалды — алдымен біреуін алып тастаңыз.", "Trois types sont déjà choisis — retirez-en un d’abord.", "Wybrano już trzy rodzaje — najpierw usuń jeden."], "Не нашёл смайлика — вставь его из клавиатуры смайлов.": ["No emoji found — paste one from the emoji keyboard.", "Не знайшов смайлика — встав його з клавіатури смайлів.", "Не знайшоў смайліка — устаў яго з клавіятуры смайлікаў.", "Смайлик табылмады — оны смайлик пернетақтасынан қойыңыз.", "Aucun émoji trouvé — collez-en un depuis le clavier des émojis.", "Nie znaleziono emoji — wklej je z klawiatury emoji."], "Такой уже выбран.": ["Already selected.", "Такий уже вибрано.", "Такі ўжо выбраны.", "Бұл таңдалып қойған.", "Déjà choisi.", "Już wybrane."], "Добавлены не все: больше трёх видов не бывает.": ["Not all were added: three kinds is the maximum.", "Додано не всі: більше трьох видів не буває.", "Дададзены не ўсе: больш за тры віды не бывае.", "Барлығы қосылмады: үш түрден артық болмайды.", "Tous n’ont pas été ajoutés : trois types au maximum.", "Nie wszystkie dodano: maksymalnie trzy rodzaje."], "😀 Свои смайлики (до 3 видов)": ["😀 Your emoji (up to 3 kinds)", "😀 Свої смайлики (до 3 видів)", "😀 Свае смайлікі (да 3 відаў)", "😀 Өз смайликтеріңіз (3 түрге дейін)", "😀 Vos émojis (jusqu’à 3 types)", "😀 Twoje emoji (do 3 rodzajów)"]});})();</script>
 <script id="i18n-v51">(function(){const D=window.__I18N_DICT;if(D)Object.assign(D,{"Среднее в день по неделям": ["Average per day by week", "Середнє на день за тижнями", "Сярэдняе за дзень па тыднях", "Апта бойынша күніне орташа", "Moyenne par jour par semaine", "Średnio dziennie tygodniami"], ", среднее в день по неделям": [", average per day by week", ", середнє на день за тижнями", ", сярэдняе за дзень па тыднях", ", апта бойынша күніне орташа", ", moyenne par jour par semaine", ", średnio dziennie tygodniami"], "Потяни рамку на мини-карте или её края. Колесо мыши над мини-картой — масштаб.": ["Drag the window on the mini-map or its edges. Mouse wheel over the mini-map zooms.", "Потягни рамку на міні-карті або її краї. Коліщатко миші над міні-картою — масштаб.", "Пацягні рамку на міні-карце або яе краі. Кола мышы над міні-картай — маштаб.", "Шағын картадағы рамканы немесе оның шеттерін тартыңыз. Шағын карта үстіндегі тышқан дөңгелегі — масштаб.", "Fais glisser le cadre sur la mini-carte ou ses bords. La molette au-dessus de la mini-carte zoome.", "Przeciągnij ramkę na minimapie lub jej krawędzie. Kółko myszy nad minimapą — powiększenie."], "Дней": ["Days", "Днів", "Дзён", "Күн", "Jours", "Dni"]});})();</script>
-<script id="i18n-v52">(function(){const D=window.__I18N_DICT;if(D)Object.assign(D,{"Накопительно по годам": ["Cumulative by year", "Накопичувально за роками", "Назапашвальна па гадах", "Жылдар бойынша жинақтап", "Cumulé par année", "Narastająco według lat"], "Год за годом": ["Year after year", "Рік за роком", "Год за годам", "Жылдан жылға", "Année après année", "Rok po roku"], ", накопительно с 1 января по 31 декабря": [", cumulative from 1 January to 31 December", ", накопичувально з 1 січня по 31 грудня", ", назапашвальна з 1 студзеня па 31 снежня", ", 1 қаңтардан 31 желтоқсанға дейін жинақтап", ", cumulé du 1er janvier au 31 décembre", ", narastająco od 1 stycznia do 31 grudnia"], ", прогноз до 31.12": [", forecast to 31.12", ", прогноз до 31.12", ", прагноз да 31.12", ", 31.12 дейінгі болжам", ", prévision jusqu'au 31.12", ", prognoza do 31.12"]});})();</script>
+<script id="i18n-v52">(function(){const D=window.__I18N_DICT;if(D)Object.assign(D,{"Накопительно по годам": ["Cumulative by year", "Накопичувально за роками", "Назапашвальна па гадах", "Жылдар бойынша жинақтап", "Cumulé par année", "Narastająco według lat"], "Месяцы": ["Months", "Місяці", "Месяцы", "Айлар", "Mois", "Miesiące"], "Весь год": ["Whole year", "Увесь рік", "Увесь год", "Бүкіл жыл", "Toute l'année", "Cały rok"], "Год за годом": ["Year after year", "Рік за роком", "Год за годам", "Жылдан жылға", "Année après année", "Rok po roku"], ", накопительно с 1 января по 31 декабря": [", cumulative from 1 January to 31 December", ", накопичувально з 1 січня по 31 грудня", ", назапашвальна з 1 студзеня па 31 снежня", ", 1 қаңтардан 31 желтоқсанға дейін жинақтап", ", cumulé du 1er janvier au 31 décembre", ", narastająco od 1 stycznia do 31 grudnia"], ", прогноз до 31.12": [", forecast to 31.12", ", прогноз до 31.12", ", прагноз да 31.12", ", 31.12 дейінгі болжам", ", prévision jusqu'au 31.12", ", prognoza do 31.12"]});})();</script>
 <script id="i18n-js">
 /* ===================== Языки интерфейса: ru (по умолчанию), uk, be, kk, en ===================== */
 (function(){
