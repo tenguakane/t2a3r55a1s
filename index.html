@@ -22700,7 +22700,7 @@ html body .sticky-table-head{background-color:var(--bg,#14161c)!important;-webki
           const r = x.reach; if (!FC.topLv) return '<span class="hint">—</span>';
           if (r.already) return `<span style="color:#ffd166" title="Уже на вершине">уже ✓</span>`;
           const alt = [r.a28, r.a56].filter(v => v), rng = alt.length ? `\nПо темпу 28 дней: ${r.a28 ? dFull(r.a28) : "не успевает"}\nПо темпу 56 дней: ${r.a56 ? dFull(r.a56) : "не успевает"}` : "";
-          if (r.at) return `<span title="${esc(`Примерно ${dFull(r.at)} — если писать равномерно с текущим темпом` + rng)}"><b>${dShort(r.at)}</b> <small class="hint">${inDays(r.at)}</small></span>`;
+          if (r.at) return `<span style="white-space:nowrap" title="${esc(`Примерно ${dFull(r.at)} — если писать равномерно с текущим темпом` + rng)}"><b>${dShort(r.at)}</b> <small class="hint" style="display:inline;margin:0">· ${inDays(r.at)}</small></span>`;
           if (alt.length) { const e = Math.min(...alt); return `<span class="hint" title="${esc("С основным темпом не успевает до конца события" + rng)}">может, ${dShort(e)}</span>`; }
           return `<span class="hint" title="С текущим темпом не успевает до конца события">не успеет</span>`;
         };
