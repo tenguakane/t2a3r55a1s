@@ -22622,7 +22622,11 @@ html body .sticky-table-head{background-color:var(--bg,#14161c)!important;-webki
       const xpAt = r => v.xp + r * kx * rem;
       const xpEnd = xpAt(rate), lv = Math.max(v.level, lvOf(xpEnd));
       const lA = Math.max(v.level, lvOf(xpAt(active ? a28 : 0))), lB = Math.max(v.level, lvOf(xpAt(active ? a56 : 0)));
-      return {k, now:v.level, xp:v.xp, end:lv, lo:Math.min(lA, lB, lv), hi:Math.max(lA, lB, lv), xpEnd:Math.round(xpEnd), rate, xpRate:rate * kx, a28, a56, src, active,
+      // когда опыт пересечёт порог вершины: опыт растёт равномерно от «сейчас» до конца события
+      const msEnd = now.getTime() + rem * 864e5, needXp = topXp - v.xp;
+      const atOf = r => { if (!isFinite(topXp)) return null; if (needXp <= 0) return 0; const d = r > 0 ? needXp / (r * kx) : Infinity; return d <= rem ? now.getTime() + d * 864e5 : null; };
+      const reach = {at:atOf(rate), a28:atOf(active ? a28 : 0), a56:atOf(active ? a56 : 0), already:isFinite(topXp) && needXp <= 0, msEnd};
+      return {k, now:v.level, xp:v.xp, end:lv, reach, lo:Math.min(lA, lB, lv), hi:Math.max(lA, lB, lv), xpEnd:Math.round(xpEnd), rate, xpRate:rate * kx, a28, a56, src, active,
         trend:a56 > 0 ? a28 / a56 : (a28 > 0 ? 1.5 : 1), top:xpEnd >= topXp};
     });
     const nowRank = new Map([...list].sort((a, b) => b.xp - a.xp).map((x, i) => [x.k, i + 1]));
@@ -22688,6 +22692,18 @@ html body .sticky-table-head{background-color:var(--bg,#14161c)!important;-webki
           const arrow = x.trend >= 1.15 ? ` <span style="color:#4ade80" title="последние 4 недели пишет активнее, чем за 8">↗</span>` : x.trend <= .85 ? ` <span style="color:#f87171" title="последние 4 недели пишет меньше, чем за 8">↘</span>` : "";
           return `<span title="${esc(tip)}">${r1(x.rate)}${x.src === "xp" ? "*" : ""}</span>${arrow}`;
         };
+        const pd = n => String(n).padStart(2, "0"), MON = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+        function dShort(ms){ const d = new Date(ms); return `${d.getDate()} ${MON[d.getMonth()]}`; }
+        const dFull = ms => { const d = new Date(ms); return `${d.getDate()} ${MON[d.getMonth()]}, ~${pd(d.getHours())}:${pd(d.getMinutes())}`; };
+        const inDays = ms => { const d = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); return d <= 0 ? "сегодня" : d === 1 ? "завтра" : `через ${d} ${wf2(d, ["день", "дня", "дней"])}`; };
+        const reachCell = x => {
+          const r = x.reach; if (!FC.topLv) return '<span class="hint">—</span>';
+          if (r.already) return `<span style="color:#ffd166" title="Уже на вершине">уже ✓</span>`;
+          const alt = [r.a28, r.a56].filter(v => v), rng = alt.length ? `\nПо темпу 28 дней: ${r.a28 ? dFull(r.a28) : "не успевает"}\nПо темпу 56 дней: ${r.a56 ? dFull(r.a56) : "не успевает"}` : "";
+          if (r.at) return `<span title="${esc(`Примерно ${dFull(r.at)} — если писать равномерно с текущим темпом` + rng)}"><b>${dShort(r.at)}</b> <small class="hint">${inDays(r.at)}</small></span>`;
+          if (alt.length) { const e = Math.min(...alt); return `<span class="hint" title="${esc("С основным темпом не успевает до конца события" + rng)}">может, ${dShort(e)}</span>`; }
+          return `<span class="hint" title="С текущим темпом не успевает до конца события">не успеет</span>`;
+        };
         const w = FC.list[0], newTiers = FC.list.filter(x => tierOf(x.end) > tierOf(x.now)).length, hasXpSrc = FC.list.some(x => x.src === "xp");
         body += `<h2>Прогноз на конец события</h2>
           <p class="hint">До ${fd(ev.end)} осталось ${fmtN(FC.left)} ${wf2(FC.left, ["день", "дня", "дней"])}. Темп считается как у бота: 0,7 × среднее число сообщений в день за последние 28 дней + 0,3 × среднее за 56 дней. С этим темпом опыт растёт до конца события; кто 28 дней не писал, остаётся на текущем уровне. Диапазон — прогноз только по 28-дневному и только по 56-дневному темпу.${hasXpSrc ? " * — истории сообщений нет, темп взят из опыта события." : ""}</p>
@@ -22695,12 +22711,13 @@ html body .sticky-table-head{background-color:var(--bg,#14161c)!important;-webki
             ${tile("Ожидаемый победитель", w ? esc(nm(w.k)) : "—", w ? `ур. ${w.end} · ${fmtN(w.xpEnd)} опыта` : "")}
             ${tile("Средний уровень в конце", (FC.list.reduce((a, x) => a + x.end, 0) / (FC.list.length || 1)).toFixed(1).replace(".", ","), `сейчас ${(FC.list.reduce((a, x) => a + x.now, 0) / (FC.list.length || 1)).toFixed(1).replace(".", ",")}`)}
             ${tile(`Новый уровень «${esc(ev.ach.name)}»`, fmtN(newTiers), "участников поднимут уровень достижения")}
-            ${tile(`Дойдут до вершины`, fmtN(FC.topN), FC.topLv ? `ур. ${FC.topLv} «${esc(FC.topName)}» — от ${fmtN(FC.topXp)} опыта` : "")}
+            ${tile(`Дойдут до вершины`, fmtN(FC.topN), FC.topLv ? `ур. ${FC.topLv} «${esc(FC.topName)}» — от ${fmtN(FC.topXp)} опыта${(f => f ? ` · первым — ${esc(nm(f.k))}, ${dShort(f.reach.at)}` : "")(FC.list.filter(x => !x.reach.already && x.reach.at).sort((a, b) => a.reach.at - b.reach.at)[0])}` : "")}
           </div>
           ${__tbl.html({id:"ev-fc-table", rows:FC.list, rowStyle:() => `--ec1:${ev.c1};--ec2:${ev.c2}`,
             cols:[{h:"Место в конце", td:x => x.place}, {h:"Участник", td:x => pn(x.k)}, {h:"Сейчас", td:x => x.now},
               {h:"Прогноз уровня", td:x => `<span class="ev-lv"><b>${x.end}</b><i style="position:relative"><em style="width:${(x.end / mxE * 100).toFixed(1)}%;opacity:.45"></em><em style="position:absolute;inset:0 auto 0 0;width:${(x.now / mxE * 100).toFixed(1)}%"></em></i></span>`},
               {h:"Диапазон", cls:"ev-rank", td:x => x.lo === x.hi ? x.end : `${x.lo}–${x.hi}`},
+              {h:`Выход на ${FC.topLv || "вершину"}`, td:x => reachCell(x)},
               {h:"Опыт к концу", td:x => `${fmtN(x.xpEnd)}${x.top ? ` <small style="color:#ffd166" title="Прогноз не ниже порога вершины">★</small>` : ""}`},
               {h:"Звание в конце", cls:"ev-rank", td:x => esc(rankName(ev, x.end))},
               {h:`«${esc(ev.ach.name)}» в конце`, td:x => { const tl = tierOf(x.end), TC = l => l <= 0 ? "#4a5060" : l <= 3 ? "#e3a36b" : l <= 6 ? "#c0c6d4" : "#ffd166", ROM = ["—", "I", "II", "III", "IV", "V", "VI", "VII"]; return `<span class="ev-tier" style="--tc:${TC(tl)}">${ROM[tl]}</span>${tl > tierOf(x.now) ? ` <small style="color:#4ade80">+${tl - tierOf(x.now)}</small>` : ""}`; }},
